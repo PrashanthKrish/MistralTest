@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HELLO, WORLD</title>
+<style>
+  :root {
+    --sand: #e8e0d0;
+    --dune: #c96f2e;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: #000;
+    color: var(--sand);
+    font-family: "Helvetica Neue", "Segoe UI", Helvetica, Arial, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #dust {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    opacity: 0; transition: opacity 10s linear;
+  }
+  body.started #dust { opacity: 1; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 20;
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, .92) 100%);
+  }
+  #grain {
+    position: fixed; inset: 0; pointer-events: none; z-index: 25;
+    opacity: .05; background-repeat: repeat;
+  }
+  .letterbox {
+    position: fixed; left: 0; right: 0; height: 11vh; background: #000; z-index: 30;
+  }
+  .letterbox.top { top: 0; }
+  .letterbox.bottom { bottom: 0; }
+  #stage { position: fixed; inset: 0; z-index: 10; }
+  .word {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center;
+    font-weight: 200; text-transform: uppercase;
+    letter-spacing: .55em;
+    font-size: clamp(2.2rem, 10vw, 8.5rem);
+    opacity: 0; transform: scale(1.08);
+    transition: opacity 4s ease-out, transform 16s ease-out;
+    pointer-events: none;
+  }
+  .word span { margin-right: -.55em; }
+  .word.on { opacity: 1; transform: scale(1); }
+  .word.off {
+    opacity: 0; transform: scale(.97);
+    transition: opacity 3s ease-in, transform 9s ease-in;
+  }
+  .word.dune { color: var(--dune); }
+  #titlecard { flex-direction: column; gap: 2.2rem; }
+  #titlecard .t1 {
+    font-size: clamp(1.4rem, 4.5vw, 3.2rem);
+    letter-spacing: .5em; text-indent: .5em;
+  }
+  #titlecard .t2 {
+    font-size: clamp(.65rem, 1.4vw, .9rem);
+    font-weight: 300; letter-spacing: .35em; text-indent: .35em;
+    opacity: .55;
+  }
+  #begin {
+    position: fixed; inset: 0; z-index: 40;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3rem; background: #000;
+  }
+  #end {
+    position: fixed; inset: 0; z-index: 40;
+    display: none; flex-direction: column; align-items: center; justify-content: flex-end;
+    padding-bottom: 17vh; pointer-events: none;
+  }
+  #end.show { display: flex; }
+  #end button {
+    opacity: 0; transition: opacity 4s ease 2s; pointer-events: auto;
+  }
+  #end.show button { opacity: 1; }
+  .hint {
+    font-size: .65rem; font-weight: 300;
+    letter-spacing: .4em; text-indent: .4em; text-transform: uppercase;
+    opacity: .45;
+  }
+  button {
+    background: transparent; color: var(--sand);
+    border: 1px solid rgba(232, 224, 208, .4);
+    font-family: inherit; font-weight: 300;
+    font-size: .8rem; letter-spacing: .5em; text-indent: .5em; text-transform: uppercase;
+    padding: 1.1rem 2.6rem; cursor: pointer;
+    transition: background 1.2s ease, border-color 1.2s ease;
+  }
+  button:hover {
+    background: rgba(232, 224, 208, .07);
+    border-color: rgba(232, 224, 208, .8);
+  }
+  #skip {
+    position: fixed; right: 2.2rem; bottom: calc(11vh + 1.4rem); z-index: 35;
+    font-size: .6rem; letter-spacing: .3em; text-indent: .3em; text-transform: uppercase;
+    opacity: 0; transition: opacity 2s ease; pointer-events: none;
+  }
+  body.started #skip { opacity: .35; }
+  body.skipped #skip, body.ended #skip { opacity: 0; }
+  body.skip * { transition-duration: .15s !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .word { transition-duration: 1.5s; }
+  }
+</style>
+</head>
+<body>
+<canvas id="dust"></canvas>
+<div id="stage">
+  <div class="word" id="w1"><span>Hello</span></div>
+  <div class="word dune" id="w2"><span>World</span></div>
+  <div class="word" id="titlecard">
+    <div class="t1">Hello, World</div>
+    <div class="t2">a meditation on output</div>
+  </div>
+</div>
+<div id="vignette"></div>
+<div id="grain"></div>
+<div class="letterbox top"></div>
+<div class="letterbox bottom"></div>
+<div id="skip">esc to skip</div>
+<div id="begin">
+  <div class="hint">headphones recommended</div>
+  <button id="beginBtn">Begin</button>
+</div>
+<div id="end">
+  <button id="againBtn">Again</button>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const body = document.body;
+let skipped = false;
+let skipResolve;
+const skipSignal = new Promise((r) => { skipResolve = r; });
+
+function wait(ms) {
+  return Promise.race([new Promise((r) => setTimeout(r, ms)), skipSignal]);
+}
+
+function onSkip() {
+  if (skipped || !body.classList.contains('started') || body.classList.contains('ended')) return;
+  skipped = true;
+  body.classList.add('skip', 'skipped');
+  skipResolve();
+}
+
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') onSkip(); });
+$('stage').addEventListener('click', onSkip);
+
+let audio = null;
+
+function startAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  const ctx = new AC();
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+
+  [55, 55.5, 110].forEach((f, i) => {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const g = ctx.createGain();
+    g.gain.value = i === 2 ? 0.18 : 0.4;
+    o.connect(g);
+    g.connect(master);
+    o.start();
+  });
+
+  const lfo = ctx.createOscillator();
+  lfo.frequency.value = 0.05;
+  const lfoGain = ctx.createGain();
+  lfoGain.gain.value = 0.12;
+  lfo.connect(lfoGain);
+  lfoGain.connect(master.gain);
+  lfo.start();
+
+  const len = Math.floor(ctx.sampleRate * 4);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource();
+  noise.buffer = buf;
+  noise.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 320;
+  bp.Q.value = 0.6;
+  const windGain = ctx.createGain();
+  windGain.gain.value = 0.1;
+  noise.connect(bp);
+  bp.connect(windGain);
+  windGain.connect(master);
+  noise.start();
+
+  const sweep = ctx.createOscillator();
+  sweep.frequency.value = 0.07;
+  const sweepGain = ctx.createGain();
+  sweepGain.gain.value = 180;
+  sweep.connect(sweepGain);
+  sweepGain.connect(bp.frequency);
+  sweep.start();
+
+  master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 8);
+  audio = { ctx, master };
+}
+
+function swell() {
+  if (!audio || skipped) return;
+  const { ctx, master } = audio;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator();
+  o.type = 'sine';
+  o.frequency.value = 38;
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  o.connect(g);
+  g.connect(master);
+  g.gain.linearRampToValueAtTime(0.9, t + 3);
+  g.gain.linearRampToValueAtTime(0, t + 7);
+  o.start(t);
+  o.stop(t + 7.2);
+}
+
+const canvas = $('dust');
+const c2d = canvas.getContext('2d');
+let W = 0;
+let H = 0;
+let motes = [];
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = canvas.width = Math.floor(window.innerWidth * dpr);
+  H = canvas.height = Math.floor(window.innerHeight * dpr);
+  const count = Math.floor(window.innerWidth / 12);
+  motes = Array.from({ length: count }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: (Math.random() * 1.1 + 0.3) * dpr,
+    vx: (Math.random() * 0.12 + 0.04) * dpr,
+    vy: (Math.random() - 0.5) * 0.05 * dpr,
+    a: Math.random() * 0.3 + 0.04,
+  }));
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+function drift() {
+  c2d.clearRect(0, 0, W, H);
+  for (const m of motes) {
+    m.x -= m.vx;
+    m.y += m.vy;
+    if (m.x < -4) { m.x = W + 4; m.y = Math.random() * H; }
+    if (m.y < -4) m.y = H + 4;
+    else if (m.y > H + 4) m.y = -4;
+    c2d.beginPath();
+    c2d.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+    c2d.fillStyle = 'rgba(232, 224, 208, ' + m.a + ')';
+    c2d.fill();
+  }
+  requestAnimationFrame(drift);
+}
+drift();
+
+(function grain() {
+  const g = document.createElement('canvas');
+  g.width = 128;
+  g.height = 128;
+  const gx = g.getContext('2d');
+  const img = gx.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.floor(Math.random() * 255);
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  gx.putImageData(img, 0, 0);
+  const el = $('grain');
+  el.style.backgroundImage = 'url(' + g.toDataURL() + ')';
+  setInterval(() => {
+    el.style.backgroundPosition =
+      Math.floor(Math.random() * 128) + 'px ' + Math.floor(Math.random() * 128) + 'px';
+  }, 130);
+})();
+
+async function reveal(el, hold) {
+  el.classList.add('on');
+  await wait(4200);
+  swell();
+  await wait(hold);
+}
+
+async function conceal(el) {
+  el.classList.remove('on');
+  el.classList.add('off');
+  await wait(3200);
+}
+
+async function sequence() {
+  await wait(3000);
+  await reveal($('w1'), 5200);
+  await conceal($('w1'));
+  await wait(1600);
+  await reveal($('w2'), 5200);
+  await conceal($('w2'));
+  await wait(2200);
+  $('titlecard').classList.add('on');
+  await wait(6000);
+  body.classList.add('ended');
+  $('end').classList.add('show');
+}
+
+$('beginBtn').addEventListener('click', () => {
+  $('begin').style.display = 'none';
+  body.classList.add('started');
+  startAudio();
+  sequence();
+});
+
+$('againBtn').addEventListener('click', () => window.location.reload());
+</script>
+</body>
+</html>
