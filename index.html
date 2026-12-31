@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HELLO, WORLD</title>
 <style>
   :root {
@@ -11,32 +11,46 @@
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { height: 100%; }
+  html { background: #000; }
   body {
     background: #000;
     color: var(--sand);
     font-family: "Helvetica Neue", "Segoe UI", Helvetica, Arial, sans-serif;
     overflow: hidden;
     user-select: none;
+    overscroll-behavior: none;
+    touch-action: manipulation;
   }
   #dust {
-    position: fixed; inset: 0; width: 100%; height: 100%;
+    position: fixed; top: 0; left: 0; width: 100%;
+    height: 100vh; height: 100dvh;
     opacity: 0; transition: opacity 10s linear;
   }
   body.started #dust { opacity: 1; }
   #vignette {
-    position: fixed; inset: 0; pointer-events: none; z-index: 20;
+    position: fixed; top: 0; left: 0; width: 100%;
+    height: 100vh; height: 100dvh;
+    pointer-events: none; z-index: 20;
     background: radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, .92) 100%);
   }
   #grain {
-    position: fixed; inset: 0; pointer-events: none; z-index: 25;
+    position: fixed; top: 0; left: 0; width: 100%;
+    height: 100vh; height: 100dvh;
+    pointer-events: none; z-index: 25;
     opacity: .05; background-repeat: repeat;
   }
   .letterbox {
-    position: fixed; left: 0; right: 0; height: 11vh; background: #000; z-index: 30;
+    position: fixed; left: 0; right: 0;
+    height: 11vh; height: 11dvh; background: #000; z-index: 30;
   }
   .letterbox.top { top: 0; }
-  .letterbox.bottom { bottom: 0; }
-  #stage { position: fixed; inset: 0; z-index: 10; }
+  .letterbox.bottom {
+    top: calc(100vh - 11vh); top: calc(100dvh - 11dvh);
+  }
+  #stage {
+    position: fixed; top: 0; left: 0; width: 100%;
+    height: 100vh; height: 100dvh; z-index: 10;
+  }
   .word {
     position: absolute; inset: 0;
     display: flex; align-items: center; justify-content: center;
@@ -66,14 +80,16 @@
     opacity: .55;
   }
   #begin {
-    position: fixed; inset: 0; z-index: 40;
+    position: fixed; top: 0; left: 0; width: 100%;
+    height: 100vh; height: 100dvh; z-index: 40;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 3rem; background: #000;
   }
   #end {
-    position: fixed; inset: 0; z-index: 40;
+    position: fixed; top: 0; left: 0; width: 100%;
+    height: 100vh; height: 100dvh; z-index: 40;
     display: none; flex-direction: column; align-items: center; justify-content: flex-end;
-    padding-bottom: 17vh; pointer-events: none;
+    padding-bottom: 17vh; padding-bottom: 17dvh; pointer-events: none;
   }
   #end.show { display: flex; }
   #end button {
@@ -98,7 +114,9 @@
     border-color: rgba(232, 224, 208, .8);
   }
   #skip {
-    position: fixed; right: 2.2rem; bottom: calc(11vh + 1.4rem); z-index: 35;
+    position: fixed; right: 2.2rem;
+    top: calc(100vh - 11vh - 2.4rem); top: calc(100dvh - 11dvh - 2.4rem);
+    z-index: 35;
     font-size: .6rem; letter-spacing: .3em; text-indent: .3em; text-transform: uppercase;
     opacity: 0; transition: opacity 2s ease; pointer-events: none;
   }
@@ -160,18 +178,27 @@ function startAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   const ctx = new AC();
+  if (ctx.state === 'suspended') ctx.resume();
   const master = ctx.createGain();
   master.gain.value = 0;
-  master.connect(ctx.destination);
+  const tone = ctx.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.value = 3000;
+  const mix = ctx.createGain();
+  mix.gain.value = 0.85;
+  mix.connect(master);
+  master.connect(tone);
+  tone.connect(ctx.destination);
 
-  [55, 55.5, 110].forEach((f, i) => {
+  const drone = [[55, 0.4], [55.5, 0.4], [110, 0.18], [220, 0.1], [330, 0.05]];
+  drone.forEach(([f, v]) => {
     const o = ctx.createOscillator();
     o.type = 'sine';
     o.frequency.value = f;
     const g = ctx.createGain();
-    g.gain.value = i === 2 ? 0.18 : 0.4;
+    g.gain.value = v;
     o.connect(g);
-    g.connect(master);
+    g.connect(mix);
     o.start();
   });
 
@@ -180,54 +207,68 @@ function startAudio() {
   const lfoGain = ctx.createGain();
   lfoGain.gain.value = 0.12;
   lfo.connect(lfoGain);
-  lfoGain.connect(master.gain);
+  lfoGain.connect(mix.gain);
   lfo.start();
 
   const len = Math.floor(ctx.sampleRate * 4);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < len; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99765 * b0 + w * 0.099046;
+    b1 = 0.963 * b1 + w * 0.2965164;
+    b2 = 0.57 * b2 + w * 1.0526913;
+    data[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
+  }
   const noise = ctx.createBufferSource();
   noise.buffer = buf;
   noise.loop = true;
   const bp = ctx.createBiquadFilter();
   bp.type = 'bandpass';
-  bp.frequency.value = 320;
-  bp.Q.value = 0.6;
+  bp.frequency.value = 480;
+  bp.Q.value = 1.4;
   const windGain = ctx.createGain();
-  windGain.gain.value = 0.1;
+  windGain.gain.value = 0.05;
   noise.connect(bp);
   bp.connect(windGain);
-  windGain.connect(master);
+  windGain.connect(mix);
   noise.start();
 
   const sweep = ctx.createOscillator();
   sweep.frequency.value = 0.07;
   const sweepGain = ctx.createGain();
-  sweepGain.gain.value = 180;
+  sweepGain.gain.value = 120;
   sweep.connect(sweepGain);
   sweepGain.connect(bp.frequency);
   sweep.start();
 
   master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 8);
-  audio = { ctx, master };
+  audio = { ctx, master, mix };
 }
 
 function swell() {
   if (!audio || skipped) return;
-  const { ctx, master } = audio;
+  const { ctx, mix } = audio;
   const t = ctx.currentTime;
-  const o = ctx.createOscillator();
-  o.type = 'sine';
-  o.frequency.value = 38;
   const g = ctx.createGain();
   g.gain.value = 0;
-  o.connect(g);
-  g.connect(master);
+  g.connect(mix);
+  [[38, 1], [76, 0.3]].forEach(([f, v]) => {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const og = ctx.createGain();
+    og.gain.value = v;
+    o.connect(og);
+    og.connect(g);
+    o.start(t);
+    o.stop(t + 7.2);
+  });
   g.gain.linearRampToValueAtTime(0.9, t + 3);
   g.gain.linearRampToValueAtTime(0, t + 7);
-  o.start(t);
-  o.stop(t + 7.2);
 }
 
 const canvas = $('dust');
